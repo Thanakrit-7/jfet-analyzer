@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lab 06 — Interactive FET Bias & Q-Point Analyzer</title>
+  <style>
+    :root{
+      --bg:#f4f7fb; --panel:#ffffff; --ink:#17212b; --muted:#5f6b76; --line:#d9e2ec;
+      --accent:#0b6e4f; --accent2:#1f6feb; --warn:#b45309; --bad:#b42318; --good:#1a7f37;
+      --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      --sans: "Segoe UI", Tahoma, sans-serif;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:var(--sans);color:var(--ink);background:linear-gradient(180deg,#eef4f8 0%,#f8fafc 100%)}
+    header{padding:20px 24px 10px;border-bottom:1px solid var(--line);background:#fff8}
+    h1{margin:0;font-size:1.45rem;letter-spacing:.2px}
+    .sub{color:var(--muted);margin-top:6px;font-size:.95rem}
+    .wrap{max-width:1500px;margin:0 auto;padding:16px 20px 28px}
+    .grid{display:grid;grid-template-columns:390px 1fr;gap:16px;align-items:start}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    .panel h2{margin:0 0 12px;font-size:1rem}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    label{display:block;font-size:.83rem;color:var(--muted);margin-bottom:4px}
+    input,select{width:100%;padding:9px 10px;border:1px solid #cfd9e3;border-radius:8px;font:inherit;background:#fff}
+    input:focus,select:focus{outline:2px solid #cfe7da;border-color:#7fb59a}
+    .field{margin-bottom:10px}
+    .presets{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+    button.preset{border:1px solid #bfd7cc;background:#f2fbf7;color:#0a5a42;padding:6px 9px;border-radius:999px;font-size:.78rem;cursor:pointer}
+    button.preset:hover{background:#e6f6ef}
+    .status{padding:10px 12px;border-radius:10px;font-weight:700;margin:8px 0;border:1px solid transparent}
+    .status.good{background:#ecfdf3;color:var(--good);border-color:#bfe6ca}
+    .status.warn{background:#fff8eb;color:var(--warn);border-color:#f3d7a6}
+    .status.bad{background:#fef2f2;color:var(--bad);border-color:#f2caca}
+    .kv{display:grid;grid-template-columns:1fr auto;gap:6px 10px;font-size:.92rem}
+    .kv .k{color:var(--muted)} .kv .v{font-family:var(--mono);font-weight:600}
+    .eq{font-family:var(--mono);font-size:.82rem;background:#f7fafc;border:1px solid var(--line);padding:10px;border-radius:8px;white-space:pre-wrap;line-height:1.45;overflow:auto}
+    .small{font-size:.8rem;color:var(--muted)}
+    .charts{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .chart-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+    .chart-card h3{margin:0 0 8px;font-size:.96rem}
+    .chart-wrap{width:100%;aspect-ratio:1.35/1;min-height:280px}
+    svg.chart{width:100%;height:100%;display:block;background:#fff;border:1px solid #edf2f7;border-radius:8px}
+    .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.8rem;color:var(--muted);margin-top:8px}
+    .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
+    .circuit{width:100%;height:320px;display:block;background:#fcfefd;border:1px solid #edf2f7;border-radius:10px}
+    .section-gap{margin-top:14px}
+    .footer-note{margin-top:14px;color:var(--muted);font-size:.8rem}
+    @media (max-width:1100px){.grid{grid-template-columns:1fr}.charts{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header>
+  <h1>Lab 06 — Interactive FET Bias &amp; Q-Point Analyzer</h1>
+  <div class="sub">N-channel DC Bias (EE01–EE09) • Transfer Curve + Bias Line • DC Load Line • Live Q-point (ไม่มี build step, เปิดไฟล์นี้ได้ทันที)</div>
+</header>
+<div class="wrap">
+  <div class="grid">
+    <div class="panel">
+      <h2>1) เลือกเคสและใส่ค่า (หน่วยตามที่กำหนด)</h2>
+      <div class="field">
+        <label for="caseSel">Bias Case</label>
+        <select id="caseSel">
+          <option value="EE01">EE01 — JFET Fixed Bias</option>
+          <option value="EE02">EE02 — JFET Self-Bias</option>
+          <option value="EE03">EE03 — JFET Voltage-Divider Bias</option>
+          <option value="EE04">EE04 — d-MOSFET Fixed Bias</option>
+          <option value="EE05">EE05 — d-MOSFET Self-Bias</option>
+          <option value="EE06">EE06 — d-MOSFET Voltage-Divider Bias</option>
+          <option value="EE07">EE07 — e-MOSFET Fixed Bias</option>
+          <option value="EE08">EE08 — e-MOSFET Voltage-Divider Bias</option>
+          <option value="EE09">EE09 — e-MOSFET Drain-to-Gate Feedback Bias</option>
+        </select>
+      </div>
+      <div class="presets" id="presetBar"></div>
+      <div class="row" id="inputs"></div>
+      <div class="small" id="caseHint" style="margin-top:4px"></div>
+      <div class="section-gap">
+        <h2>2) ผลลัพธ์ Q-point</h2>
+        <div id="statusBox" class="status">—</div>
+        <div class="kv" id="resultKv"></div>
+      </div>
+      <div class="section-gap">
+        <h2>3) สมการที่ใช้ + แทนค่าทีละขั้น</h2>
+        <div class="eq" id="steps"></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel" style="margin-bottom:16px;">
+        <h2>4) Circuit Diagram (dynamic)</h2>
+        <svg id="circuit" class="circuit" viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+      <div class="charts">
+        <div class="chart-card">
+          <h3>Graph A — Transfer Curve (ID vs VGS) + Bias Relation + Q-point</h3>
+          <div class="chart-wrap"><svg id="chartA" class="chart" viewBox="0 0 640 460" xmlns="http://www.w3.org/2000/svg"></svg></div>
+          <div class="legend">
+            <span><span class="dot" style="background:#1f6feb"></span>Transfer curve</span>
+            <span><span class="dot" style="background:#0b6e4f"></span>Bias relation line</span>
+            <span><span class="dot" style="background:#d62828"></span>Q-point</span>
+          </div>
+        </div>
+        <div class="chart-card">
+          <h3>Graph B — DC Drain Load Line (ID vs VDS) + Q-point</h3>
+          <div class="chart-wrap"><svg id="chartB" class="chart" viewBox="0 0 640 460" xmlns="http://www.w3.org/2000/svg"></svg></div>
+          <div class="legend">
+            <span><span class="dot" style="background:#7c3aed"></span>DC load line</span>
+            <span><span class="dot" style="background:#d62828"></span>Q-point</span>
+          </div>
+        </div>
+      </div>
+      <div class="footer-note">หมายเหตุ: คำนวณตามโมเดล DC ideal (Shockley / square-law, IG≈0, ไม่คิดอุณหภูมิ) เพื่อใช้ตรวจคำตอบเชิงวิศวกรรมใน Lab 06 • หน่วย: V, kΩ, mA, mA/V²</div>
+    </div>
+  </div>
+</div>
+<script>
+const FIELD_META = {
+  IDSS:{label:'IDSS (mA)', step:'any'}, VP:{label:'VP (V, negative)', step:'any'},
+  VDD:{label:'VDD (V)', step:'any'}, RD:{label:'RD (kΩ)', step:'any'}, RS:{label:'RS (kΩ)', step:'any'},
+  R1:{label:'R1 (kΩ)', step:'any'}, R2:{label:'R2 (kΩ)', step:'any'}, VG:{label:'VG / VGG (V)', step:'any'},
+  K:{label:'K (mA/V²)', step:'any'}, VT:{label:'VT (V)', step:'any'},
+};
+const CASES = {
+  EE01:{device:'JFET',model:'shockley',bias:'fixed',label:'JFET Fixed Bias',fields:['IDSS','VP','VDD','RD','VG'],defaults:{IDSS:8,VP:-4,VDD:16,RD:2,VG:-2},hint:'Fixed bias: VGS = VG (จากแหล่งจ่าย VG), RS = 0'},
+  EE02:{device:'JFET',model:'shockley',bias:'self',label:'JFET Self-Bias',fields:['IDSS','VP','VDD','RD','RS'],defaults:{IDSS:8,VP:-4,VDD:15,RD:2,RS:1},hint:'Self-bias: VG = 0, VGS = -ID*RS'},
+  EE03:{device:'JFET',model:'shockley',bias:'divider',label:'JFET Voltage-Divider Bias',fields:['IDSS','VP','VDD','RD','RS','R1','R2'],defaults:{IDSS:8,VP:-4,VDD:16,RD:2.4,RS:1.5,R1:2100,R2:270},hint:'Divider: VG = VDD*R2/(R1+R2), VGS = VG - ID*RS'},
+  EE04:{device:'d-MOSFET',model:'shockley',bias:'fixed',label:'d-MOSFET Fixed Bias',fields:['IDSS','VP','VDD','RD','VG'],defaults:{IDSS:8,VP:-4,VDD:20,RD:1.5,VG:0.5},hint:'d-MOS fixed bias: VGS ได้ทั้งลบ/ศูนย์/บวก (Shockley ยังใช้ได้)'},
+  EE05:{device:'d-MOSFET',model:'shockley',bias:'self',label:'d-MOSFET Self-Bias',fields:['IDSS','VP','VDD','RD','RS'],defaults:{IDSS:8,VP:-4,VDD:20,RD:1.5,RS:0.75},hint:'d-MOS self-bias: VG=0, VGS = -ID*RS'},
+  EE06:{device:'d-MOSFET',model:'shockley',bias:'divider',label:'d-MOSFET Voltage-Divider Bias',fields:['IDSS','VP','VDD','RD','RS','R1','R2'],defaults:{IDSS:12,VP:-3,VDD:18,RD:2,RS:0.8,R1:10000,R2:10000},hint:'d-MOS divider: VG = VDD*R2/(R1+R2), VGS = VG - ID*RS'},
+  EE07:{device:'e-MOSFET',model:'emos',bias:'fixed',label:'e-MOSFET Fixed Bias',fields:['K','VT','VDD','RD','VG'],defaults:{K:0.3,VT:3,VDD:16,RD:2,VG:6},hint:'e-MOS fixed: ID = K*(VGS-VT)^2 เมื่อ VGS>VT, VGS = VG'},
+  EE08:{device:'e-MOSFET',model:'emos',bias:'divider',label:'e-MOSFET Voltage-Divider Bias',fields:['K','VT','VDD','RD','RS','R1','R2'],defaults:{K:0.24,VT:3,VDD:12,RD:2,RS:0.5,R1:10000,R2:6800},hint:'e-MOS divider: VG = VDD*R2/(R1+R2), VGS = VG - ID*RS'},
+  EE09:{device:'e-MOSFET',model:'emos',bias:'feedback',label:'e-MOSFET Drain-to-Gate Feedback Bias',fields:['K','VT','VDD','RD'],defaults:{K:0.2,VT:2,VDD:16,RD:2},hint:'Drain-to-gate feedback: RS=0, VG = VD = VDD - ID*RD, VGS = VDD - ID*RD'},
+};
+
+function fmt(n, d=4){ if(!isFinite(n)) return 'NaN'; const v=Math.abs(n)<1e-12?0:n; return Number(v.toFixed(d)).toString(); }
+function fmtU(n, unit, d=4){ return fmt(n,d)+' '+unit; }
+function getCase(){ return CASES[document.getElementById('caseSel').value]; }
+function readInputs(){
+  const cfg=getCase(); const out={};
+  for(const f of cfg.fields){ const el=document.getElementById('in_'+f); out[f]=el?Number(el.value):NaN; }
+  // implied values
+  if(cfg.bias==='fixed') out.RS = out.RS ?? 0;
+  if(cfg.bias==='self') out.VG = 0;
+  if(cfg.bias==='feedback') out.RS = 0;
+  return out;
+}
+function setInputs(values){
+  const cfg=getCase();
+  for(const f of cfg.fields){ const el=document.getElementById('in_'+f); if(el && values[f]!==undefined) el.value=values[f]; }
+}
+function renderInputs(){
+  const cfg=getCase(); const box=document.getElementById('inputs'); box.innerHTML='';
+  for(const f of cfg.fields){
+    const meta=FIELD_META[f];
+    const div=document.createElement('div'); div.className='field';
+    div.innerHTML=`<label for="in_${f}">${meta.label}</label><input id="in_${f}" type="number" step="${meta.step}" value="${cfg.defaults[f] ?? ''}">`;
+    box.appendChild(div);
+    div.querySelector('input').addEventListener('input', computeAndRender);
+  }
+  document.getElementById('caseHint').textContent = cfg.hint || '';
+}
+function renderPresets(){
+  const bar=document.getElementById('presetBar'); bar.innerHTML='';
+  for(const key of Object.keys(CASES)){
+    const b=document.createElement('button'); b.className='preset'; b.textContent=key+' preset';
+    b.title=CASES[key].label;
+    b.onclick=()=>{ document.getElementById('caseSel').value=key; onCaseChange(); };
+    bar.appendChild(b);
+  }
+}
+function onCaseChange(){ renderInputs(); computeAndRender(); }
+
+// ---------- math ----------
+function shockleyId(vgs, idss, vp){
+  if(vgs <= vp) return 0;
+  return idss * Math.pow(1 - vgs/vp, 2);
+}
+function emosId(vgs, k, vt){
+  if(vgs <= vt) return 0;
+  return k * Math.pow(vgs - vt, 2);
+}
+function validateCommon(p, cfg){
+  const errs=[];
+  if(cfg.model==='shockley'){
+    if(!(p.IDSS>0)) errs.push('IDSS ต้อง > 0 mA');
+    if(!(p.VP<0)) errs.push('VP ต้อง < 0 V (N-channel)');
+  } else {
+    if(!(p.K>0)) errs.push('K ต้อง > 0 mA/V²');
+    if(!(p.VT>0)) errs.push('VT ต้อง > 0 V (e-MOSFET enhancement)');
+  }
+  if(!(p.VDD>0)) errs.push('VDD ต้อง > 0 V');
+  if(!(p.RD>=0)) errs.push('RD ต้อง >= 0 kΩ');
+  const rs = (cfg.bias==='feedback'||cfg.bias==='fixed') ? 0 : p.RS;
+  if(!(rs>=0)) errs.push('RS ต้อง >= 0 kΩ');
+  if(cfg.bias==='divider'){
+    if(!(p.R1>0) || !(p.R2>0)) errs.push('R1 และ R2 ต้อง > 0 kΩ');
+  }
+  return errs;
+}
+function solveShockleyBias(cfg, p){
+  // returns {idq, vgsq, vg, vs, vd, vdsq, steps:[], warnings:[]}
+  const warnings=[]; const steps=[];
+  const RS = (cfg.bias==='feedback'||cfg.bias==='fixed') ? 0 : Number(p.RS);
+  const RD = Number(p.RD);
+  let VG=0, Vb=0, R=0; // VGS = Vb - ID*R
+  if(cfg.bias==='fixed'){ VG = Number(p.VG); Vb = VG; R = 0; steps.push(`Fixed bias: VGS = VG = ${fmt(VG)} V`); }
+  else if(cfg.bias==='self'){ VG=0; Vb=0; R=RS; steps.push(`Self-bias: VG = 0 V, VGS = -ID*RS`); }
+  else if(cfg.bias==='divider'){ VG = p.VDD * p.R2/(p.R1+p.R2); Vb=VG; R=RS; steps.push(`VG = VDD*R2/(R1+R2) = ${fmt(p.VDD)}*${fmt(p.R2)}/(${fmt(p.R1)}+${fmt(p.R2)}) = ${fmt(VG)} V`); steps.push(`VGS = VG - ID*RS`); }
+  else if(cfg.bias==='feedback'){ VG = NaN; Vb = p.VDD; R = RD; steps.push(`Drain-to-gate feedback: RS=0, VG≈VD, VGS = VDD - ID*RD`); }
+  steps.push(`Shockley: ID = IDSS*(1 - VGS/VP)^2 = ${fmt(p.IDSS)}*(1 - VGS/(${fmt(p.VP)}))^2`);
+
+  let vgsq, idq;
+  if(R === 0){ // fixed bias
+    vgsq = Vb;
+    idq = shockleyId(vgsq, p.IDSS, p.VP);
+    steps.push(`แทน VGS = ${fmt(vgsq)} V: ID = ${fmt(p.IDSS)}*(1 - (${fmt(vgsq)})/(${fmt(p.VP)}))^2 = ${fmt(idq)} mA`);
+  } else {
+    // Quadratic: (IDSS/VP^2)*VGS^2 + (1/R - 2*IDSS/VP)*VGS + (IDSS - Vb/R) = 0
+    const A = p.IDSS/(p.VP*p.VP);
+    const B = (1/R) - (2*p.IDSS/p.VP);
+    const C = p.IDSS - (Vb/R);
+    const disc = B*B - 4*A*C;
+    steps.push(`แทน VGS = ${fmt(Vb)} - ID*${fmt(R)} ลงใน Shockley:`);
+    steps.push(`(${fmt(A)})*VGS^2 + (${fmt(B)})*VGS + (${fmt(C)}) = 0`);
+    if(disc < 0) throw new Error('ไม่มีรากจริงของสมการ Q-point (discriminant < 0)');
+    const s=Math.sqrt(disc);
+    const r1=(-B+s)/(2*A), r2=(-B-s)/(2*A);
+    const roots=[r1,r2];
+    const valid=roots.filter(v=>v >= p.VP-1e-9 && v <= Math.max(0,Vb)+1e-9);
+    // prefer root in [VP,0] for JFET self/divider; for dmos allow >0 but still physical
+    let chosen=null;
+    if(cfg.device==='JFET'){
+      const inRange=roots.filter(v=>v>=p.VP-1e-9 && v<=1e-9);
+      if(inRange.length) chosen=inRange.reduce((a,b)=>Math.abs(a)>Math.abs(b)?a:b); // closer to 0? or any valid
+      // better pick the one within [VP,0] that is largest (closest to 0)
+      if(inRange.length) chosen = inRange.sort((a,b)=>b-a)[0];
+    } else {
+      const inRange=roots.filter(v=>v>=p.VP-1e-9); // d-MOS can be positive
+      if(inRange.length) chosen = inRange.sort((a,b)=>Math.abs(a-b)); // not right
+      if(inRange.length){
+        // pick root that is also consistent (not absurdly large)
+        const plausible=inRange.filter(v=>v <= Math.max(Vb, p.VDD, Math.abs(p.VP)*2)+1);
+        const pool=plausible.length?plausible:inRange;
+        chosen = pool.sort((a,b)=>a-b)[0]; // more negative/lowest first
+        // better: choose root closest to middle of expected range
+        chosen = pool[0];
+        // for dmos self-bias usually negative; pick in [VP, +|VP|] preferably
+        const nice=pool.filter(v=>v>=p.VP-1e-9 && v<=Math.abs(p.VP)+1e-9);
+        if(nice.length) chosen = nice.sort((a,b)=>Math.abs(a)-Math.abs(b))[0]; // closer to 0
+      }
+    }
+    if(chosen===null) throw new Error(`ไม่พบรากที่เป็นไปได้ทางฟิสิกส์ (roots: ${fmt(r1)}, ${fmt(r2)} V)`);
+    vgsq=chosen;
+    // clamp tiny float
+    if(vgsq>0 && cfg.device==='JFET' && vgsq<1e-9) vgsq=0;
+    idq = shockleyId(vgsq, p.IDSS, p.VP);
+    steps.push(`รากที่ได้: VGS = ${fmt(r1)} V, ${fmt(r2)} V`);
+    steps.push(`เลือกรากที่เป็นไปได้ทางฟิสิกส์: VGSQ = ${fmt(vgsq)} V`);
+    steps.push(`IDQ = IDSS*(1 - VGSQ/VP)^2 = ${fmt(p.IDSS)}*(1 - (${fmt(vgsq)})/(${fmt(p.VP)}))^2 = ${fmt(idq)} mA`);
+  }
+
+  const VS = idq * RS;
+  const VD = p.VDD - idq * RD;
+  const VDS = p.VDD - idq * (RD + RS);
+  const VGnode = (cfg.bias==='feedback') ? VD : (cfg.bias==='self' ? 0 : VG);
+  if(cfg.bias==='feedback') steps.push(`VG ≈ VD = VDD - ID*RD = ${fmt(p.VDD)} - ${fmt(idq)}*${fmt(RD)} = ${fmt(VD)} V`);
+  steps.push(`VS = IDQ*RS = ${fmt(idq)}*${fmt(RS)} = ${fmt(VS)} V`);
+  steps.push(`VD = VDD - IDQ*RD = ${fmt(p.VDD)} - ${fmt(idq)}*${fmt(RD)} = ${fmt(VD)} V`);
+  steps.push(`VDS = VDD - IDQ*(RD+RS) = ${fmt(p.VDD)} - ${fmt(idq)}*(${fmt(RD)}+${fmt(RS)}) = ${fmt(VDS)} V`);
+
+  if(cfg.device==='JFET' && vgsq > 1e-9) warnings.push('WARNING: JFET ได้ VGS > 0 V (ไม่เป็นช่วงปกติของ JFET)');
+  if(vgsq < p.VP - 1e-9) warnings.push('WARNING: VGS ต่ำกว่า VP (Cutoff)');
+  return {idq,vgsq,vg:VGnode,vs:VS,vd:VD,vdsq:VDS,steps,warnings,cutoff:idq<=1e-9 && vgsq<=p.VP+1e-6};
+}
+function solveEmosBias(cfg, p){
+  const warnings=[]; const steps=[];
+  const RS = (cfg.bias==='feedback') ? 0 : (cfg.bias==='fixed' ? 0 : Number(p.RS));
+  const RD = Number(p.RD);
+  let VG=0, Vb=0, R=0;
+  if(cfg.bias==='fixed'){ VG = Number(p.VG); Vb=VG; R=0; steps.push(`Fixed bias: VGS = VG = ${fmt(VG)} V`); }
+  else if(cfg.bias==='divider'){ VG = p.VDD * p.R2/(p.R1+p.R2); Vb=VG; R=RS; steps.push(`VG = VDD*R2/(R1+R2) = ${fmt(p.VDD)}*${fmt(p.R2)}/(${fmt(p.R1)}+${fmt(p.R2)}) = ${fmt(VG)} V`); steps.push(`VGS = VG - ID*RS`); }
+  else if(cfg.bias==='feedback'){ Vb=p.VDD; R=RD; steps.push(`Drain-to-gate feedback: RS=0, VG≈VD, VGS = VDD - ID*RD`); }
+  steps.push(`e-MOSFET: ID = K*(VGS - VT)^2 (เมื่อ VGS > VT), else 0`);
+  steps.push(`K=${fmt(p.K)} mA/V², VT=${fmt(p.VT)} V`);
+
+  let vgsq, idq;
+  if(R===0){
+    vgsq = Vb;
+    idq = emosId(vgsq,p.K,p.VT);
+    steps.push(`แทน VGS = ${fmt(vgsq)} V: ID = ${fmt(p.K)}*(${fmt(vgsq)} - ${fmt(p.VT)})^2 = ${fmt(idq)} mA`);
+  } else {
+    const A = p.K*R;
+    const B = 1;
+    const C = p.VT - Vb;
+    steps.push(`ให้ x = VGS - VT, จาก VGS = ${fmt(Vb)} - ID*${fmt(R)} และ ID=K*x^2:`);
+    steps.push(`(${fmt(A)})*x^2 + (${fmt(B)})*x + (${fmt(C)}) = 0`);
+    const disc = B*B - 4*A*C;
+    if(disc < 0) throw new Error('ไม่มีรากจริงของสมการ Q-point (discriminant < 0)');
+    const s=Math.sqrt(disc);
+    const x1=(-B+s)/(2*A), x2=(-B-s)/(2*A);
+    const candidates=[x1,x2].map(x=>({x,vgs:p.VT+x, id:p.K*x*x}));
+    const valid=candidates.filter(c=>c.x> -1e-9);
+    let chosen = valid.filter(c=>c.x>1e-9).sort((a,b)=>a.x-b.x)[0] || valid.sort((a,b)=>b.x-a.x)[0];
+    if(!chosen){ vgsq=Vb; idq=0; steps.push(`ไม่พบราก x>0 => CUTOFF, VGSQ=${fmt(vgsq)} V, IDQ=0 mA`); }
+    else {
+      vgsq=chosen.vgs; idq=chosen.x<=1e-9?0:chosen.id;
+      steps.push(`ราก x: ${fmt(x1)}, ${fmt(x2)} => เลือก x=${fmt(chosen.x)} (ต้อง > 0)`);
+      steps.push(`VGSQ = VT + x = ${fmt(p.VT)} + ${fmt(chosen.x)} = ${fmt(vgsq)} V`);
+      steps.push(`IDQ = K*x^2 = ${fmt(p.K)}*(${fmt(chosen.x)})^2 = ${fmt(idq)} mA`);
+    }
+  }
+  const VS = idq * RS;
+  const VD = p.VDD - idq * RD;
+  const VDS = p.VDD - idq * (RD + RS);
+  const VGnode = (cfg.bias==='feedback') ? VD : (cfg.bias==='divider'?VG:(cfg.bias==='fixed'?VG:0));
+  if(cfg.bias==='feedback') steps.push(`VG ≈ VD = VDD - ID*RD = ${fmt(p.VDD)} - ${fmt(idq)}*${fmt(RD)} = ${fmt(VD)} V`);
+  steps.push(`VS = IDQ*RS = ${fmt(idq)}*${fmt(RS)} = ${fmt(VS)} V`);
+  steps.push(`VD = VDD - IDQ*RD = ${fmt(p.VDD)} - ${fmt(idq)}*${fmt(RD)} = ${fmt(VD)} V`);
+  steps.push(`VDS = VDD - IDQ*(RD+RS) = ${fmt(p.VDD)} - ${fmt(idq)}*(${fmt(RD)}+${fmt(RS)}) = ${fmt(VDS)} V`);
+  const cutoff = (vgsq <= p.VT + 1e-9) || idq <= 1e-9;
+  return {idq,vgsq,vg:VGnode,vs:VS,vd:VD,vdsq:VDS,steps,warnings,cutoff};
+}
+
+function compute(){
+  const cfg=getCase(); const p=readInputs();
+  const errs=validateCommon(p,cfg);
+  if(errs.length) return {error:errs.join(' | '), cfg,p};
+  try{
+    const r = cfg.model==='shockley' ? solveShockleyBias(cfg,p) : solveEmosBias(cfg,p);
+    r.cfg=cfg; r.p=p; r.error=null;
+    const msgs=[...r.warnings];
+    let status='VALID (Saturation)', cls='good';
+    const vlimit = cfg.model==='shockley' ? (r.vgsq - p.VP) : (r.vgsq - p.VT);
+    if(r.cutoff){ status='CUTOFF (ID ≈ 0)'; cls='warn'; msgs.push('สถานะ: Cutoff (VGS ไม่เพียงพอสำหรับการนำกระแสตามโมเดล)'); }
+    if(r.vdsq < -1e-9){ status='WARNING (VDS < 0 / Non-physical)'; cls='bad'; msgs.push(`WARNING: VDSQ = ${fmt(r.vdsq)} V < 0 (อยู่นอกช่วงใช้งานจริง)`); }
+    else if(r.vdsq < vlimit - 1e-9){ status='WARNING (Outside Saturation)'; cls='warn'; msgs.push(`WARNING: VDSQ = ${fmt(r.vdsq)} V < ${cfg.model==='shockley'?'VGSQ-VP':'VGSQ-VT'} = ${fmt(vlimit)} V (อยู่นอก Saturation)`); }
+    if(r.warnings.length && cls==='good') { status='WARNING (ตรวจสอบเงื่อนไข)'; cls='warn'; }
+    r.status=status; r.statusClass=cls; r.statusMsgs=msgs; r.vlimit=vlimit;
+    return r;
+  }catch(e){ return {error:e.message, cfg,p}; }
+}
+
+// ---------- chart helpers ----------
+function linspace(a,b,n){ const out=[]; for(let i=0;i<n;i++) out.push(a+(b-a)*i/(n-1)); return out; }
+function niceMax(v){ if(v<=0) return 1; const p=Math.pow(10,Math.floor(Math.log10(v))); const m=v/p; let nice=1; if(m<=1) nice=1; else if(m<=2) nice=2; else if(m<=5) nice=5; else nice=10; return nice*p; }
+function makeSvgChart(svgId, cfgPlot){
+  const svg=document.getElementById(svgId); const W=640,H=460, m={l:70,r:20,t:30,b:60};
+  const iw=W-m.l-m.r, ih=H-m.t-m.b;
+  const {xmin,xmax,ymin,ymax,xLabel,yLabel,title,series,points,annotations} = cfgPlot;
+  const x2p=x=>m.l + (x-xmin)/(xmax-xmin||1)*iw;
+  const y2p=y=>m.t + ih - (y-ymin)/(ymax-ymin||1)*ih;
+  let s=`<rect x="0" y="0" width="${W}" height="${H}" fill="white"/>`;
+  s+=`<text x="${W/2}" y="20" text-anchor="middle" font-size="14" font-family="Segoe UI" font-weight="600">${title}</text>`;
+  // grid/ticks
+  const xt=6, yt=6;
+  for(let i=0;i<=xt;i++){ const x=xmin+(xmax-xmin)*i/xt; const px=x2p(x); s+=`<line x1="${px}" y1="${m.t}" x2="${px}" y2="${m.t+ih}" stroke="#eef2f6"/>`; s+=`<text x="${px}" y="${m.t+ih+20}" text-anchor="middle" font-size="11" fill="#556">${fmt(x,3)}</text>`; }
+  for(let i=0;i<=yt;i++){ const y=ymin+(ymax-ymin)*i/yt; const py=y2p(y); s+=`<line x1="${m.l}" y1="${py}" x2="${m.l+iw}" y2="${py}" stroke="#eef2f6"/>`; s+=`<text x="${m.l-8}" y="${py+4}" text-anchor="end" font-size="11" fill="#556">${fmt(y,3)}</text>`; }
+  // axes
+  s+=`<line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${m.t+ih}" stroke="#556"/>`;
+  s+=`<line x1="${m.l}" y1="${m.t+ih}" x2="${m.l+iw}" y2="${m.t+ih}" stroke="#556"/>`;
+  s+=`<text x="${W/2}" y="${H-10}" text-anchor="middle" font-size="12" fill="#223">${xLabel}</text>`;
+  s+=`<text transform="translate(18 ${m.t+ih/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#223">${yLabel}</text>`;
+  // series
+  for(const ser of (series||[])){
+    const pts=ser.data.filter(p=>isFinite(p.x)&&isFinite(p.y)&&p.x>=xmin-1e-6&&p.x<=xmax+1e-6&&p.y>=ymin-1e-6&&p.y<=ymax+1e-6);
+    if(pts.length<2) continue;
+    const d=pts.map((p,i)=>`${i?'L':'M'}${x2p(p.x).toFixed(2)},${y2p(p.y).toFixed(2)}`).join(' ');
+    s+=`<path d="${d}" fill="none" stroke="${ser.color}" stroke-width="${ser.width||2.2}" stroke-dasharray="${ser.dash||''}"/>`;
+  }
+  // points
+  for(const pt of (points||[])){
+    if(!isFinite(pt.x)||!isFinite(pt.y)) continue;
+    if(pt.x<xmin||pt.x>xmax||pt.y<ymin||pt.y>ymax) continue;
+    const px=x2p(pt.x), py=y2p(pt.y);
+    s+=`<circle cx="${px}" cy="${py}" r="5" fill="${pt.color||'#d62828'}" stroke="#fff" stroke-width="1.5"/>`;
+    if(pt.label){ s+=`<text x="${px+8}" y="${py-8}" font-size="11" fill="${pt.color||'#d62828'}" font-family="Segoe UI">${pt.label}</text>`; }
+  }
+  for(const an of (annotations||[])){ s+=an; }
+  svg.innerHTML=s;
+}
+
+function buildGraphA(result){
+  const {cfg,p}=result;
+  let xmin,xmax,ymax;
+  if(cfg.model==='shockley'){
+    xmin = Math.min(p.VP, -1) - 0.5;
+    xmax = (cfg.device==='d-MOSFET') ? Math.max(Math.abs(p.VP), (result.vgsq||0)+1, 1) : 0.5;
+    if(cfg.device==='JFET') xmax = Math.max(0.5, (result.vgsq||0)+0.5);
+    const idAtMax = cfg.device==='d-MOSFET' ? shockleyId(xmax, p.IDSS, p.VP) : p.IDSS;
+    ymax = niceMax(Math.max(p.IDSS*1.2, idAtMax*1.1, (result.idq||0)*1.3, 1));
+  } else {
+    xmin = 0; xmax = Math.max(p.VT+6, (result.vgsq||p.VT)+2, p.VDD||10);
+    const idAtMax = emosId(xmax,p.K,p.VT);
+    ymax = niceMax(Math.max(idAtMax*1.05, (result.idq||0)*1.4, 1));
+  }
+  const ymin = 0;
+  const xs = linspace(xmin,xmax,300);
+  const transfer = xs.map(x=>({x, y: cfg.model==='shockley'?shockleyId(x,p.IDSS,p.VP):emosId(x,p.K,p.VT)}));
+  const series=[{data:transfer,color:'#1f6feb',width:2.4}];
+  // bias line
+  const RS = (cfg.bias==='feedback') ? 0 : (cfg.bias==='fixed' ? 0 : Number(p.RS||0));
+  const RD = Number(p.RD||0);
+  if(cfg.bias==='fixed'){
+    const vg=Number(p.VG);
+    series.push({data:[{x:vg,y:ymin},{x:vg,y:ymax}],color:'#0b6e4f',width:2,dash:'6 4'});
+  } else {
+    let Vb=0,R=1;
+    if(cfg.bias==='self'){ Vb=0; R=RS; }
+    else if(cfg.bias==='divider'){ Vb = p.VDD*p.R2/(p.R1+p.R2); R=RS; }
+    else if(cfg.bias==='feedback'){ Vb=p.VDD; R=RD; }
+    if(R>0){
+      // ID = (Vb - VGS)/R
+      const pts=[];
+      for(const x of linspace(xmin,xmax,200)){ const y=(Vb-x)/R; if(y>=-ymax*0.2 && y<=ymax*1.2) pts.push({x,y:Math.max(0,y)}); }
+      // also clip
+      const p1={x:xmin,y:(Vb-xmin)/R}, p2={x:xmax,y:(Vb-xmax)/R};
+      series.push({data:[p1,p2].map(o=>({x:o.x,y:o.y})),color:'#0b6e4f',width:2,dash:'6 4'});
+    } else {
+      series.push({data:[{x:Vb,y:ymin},{x:Vb,y:ymax}],color:'#0b6e4f',width:2,dash:'6 4'});
+    }
+  }
+  const points=[];
+  if(!result.error && isFinite(result.vgsq) && isFinite(result.idq)) points.push({x:result.vgsq,y:result.idq,color:'#d62828',label:`Q(${fmt(result.vgsq,3)}, ${fmt(result.idq,3)})`});
+  makeSvgChart('chartA',{xmin,xmax,ymin,ymax,xLabel:'VGS (V)',yLabel:'ID (mA)',title:'Transfer Curve + Bias Relation',series,points});
+}
+
+function buildGraphB(result){
+  const {cfg,p}=result;
+  const RD=Number(p.RD||0), RS=(cfg.bias==='feedback'||cfg.bias==='fixed')?0:Number(p.RS||0);
+  const VDD=Number(p.VDD||0);
+  const rtot = RD+RS;
+  const idssLike = cfg.model==='shockley' ? Number(p.IDSS||0) : emosId(Math.max((result.vgsq||p.VT)+2,p.VT+2),p.K||0,p.VT||0);
+  const iIntercept = rtot>0 ? VDD/rtot : (result.idq||idssLike||1);
+  const ymax = niceMax(Math.max(iIntercept*1.2, (result.idq||0)*1.4, idssLike*1.2, 1));
+  const xmax = niceMax(Math.max(VDD*1.1, (result.vdsq||0)*1.3, 1));
+  const series=[];
+  if(rtot>0){
+    series.push({data:[{x:0,y:iIntercept},{x:VDD,y:0}],color:'#7c3aed',width:2.4});
+  } else {
+    // RD+RS==0 vertical? ID would be infinite theoretically; show VDD line
+    series.push({data:[{x:VDD,y:0},{x:VDD,y:ymax}],color:'#7c3aed',width:2.4,dash:'6 4'});
+  }
+  const points=[];
+  if(!result.error && isFinite(result.vdsq) && isFinite(result.idq)) points.push({x:result.vdsq,y:result.idq,color:'#d62828',label:`Q(${fmt(result.vdsq,3)}, ${fmt(result.idq,3)})`});
+  // saturation boundary marker (optional simple annotation not required) - skip to keep simple
+  makeSvgChart('chartB',{xmin:0,xmax,ymin:0,ymax,xLabel:'VDS (V)',yLabel:'ID (mA)',title:'DC Drain Load Line',series,points});
+}
+
+function renderCircuit(result){
+  const svg=document.getElementById('circuit');
+  const cfg=result.cfg || getCase();
+  const p=result.p || readInputs();
+  const dev=cfg.device, bias=cfg.bias;
+  const W=760,H=320;
+  const wire=(x1,y1,x2,y2)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#223" stroke-width="2"/>`;
+  const txt=(x,y,t,a='middle',s=13,f='#223')=>`<text x="${x}" y="${y}" text-anchor="${a}" font-size="${s}" font-family="Segoe UI" fill="${f}">${t}</text>`;
+  const res=(x,y1,y2,label,val)=>{ // vertical resistor
+    const mid=(y1+y2)/2,h=Math.abs(y2-y1),boxH=50,top=mid-boxH/2,bot=mid+boxH/2;
+    return wire(x,y1,x,top)+`<rect x="${x-10}" y="${top}" width="20" height="${boxH}" fill="#fff" stroke="#223" stroke-width="2"/>`+wire(x,bot,x,y2)+txt(x+28,mid-4,label,'start',12,'#444')+txt(x+28,mid+12,val,'start',12,'#0b6e4f');
+  };
+  const resH=(x1,y,x2,label,val)=>{ const mid=(x1+x2)/2,w=Math.abs(x2-x1),boxW=50,left=mid-boxW/2,right=mid+boxW/2;
+    return wire(x1,y,left,y)+`<rect x="${left}" y="${y-10}" width="${boxW}" height="20" fill="#fff" stroke="#223" stroke-width="2"/>`+wire(right,y,x2,y)+txt(mid,y-16,label,'middle',12,'#444')+txt(mid,y+28,val,'middle',12,'#0b6e4f');
+  };
+  const gnd=(x,y)=>wire(x,y,x,y+14)+wire(x-18,y+14,x+18,y+14)+wire(x-10,y+20,x+10,y+20)+wire(x-4,y+26,x+4,y+26);
+  const vdd=(x,y,label)=>wire(x,y,x,y+18)+txt(x,y-6,label,'middle',13,'#0b6e4f')+wire(x-14,y,x+14,y);
+  // FET symbol at center
+  const fx=430, fy=150;
+  let fet='';
+  // channel
+  fet+=wire(fx,fy-35,fx,fy+35); // vertical channel
+  fet+=wire(fx,fy-25,fx+45,fy-25); fet+=wire(fx+45,fy-25,fx+45,fy-70); // drain up
+  fet+=wire(fx,fy+25,fx+45,fy+25); fet+=wire(fx+45,fy+25,fx+45,fy+70); // source down
+  // gate lead
+  fet+=wire(fx-60,fy,fx-12,fy);
+  if(dev==='JFET'){
+    // arrow pointing in at gate for n-channel JFET
+    fet+=`<polygon points="${fx-12},${fy} ${fx-28},${fy-6} ${fx-28},${fy+6}" fill="#223"/>`;
+    fet+=wire(fx-12,fy-25,fx-12,fy+25);
+  } else if(dev==='d-MOSFET'){
+    fet+=wire(fx-12,fy-25,fx-12,fy+25);
+    fet+=wire(fx-6,fy-25,fx-6,fy-15); fet+=wire(fx-6,fy-5,fx-6,fy+5); fet+=wire(fx-6,fy+15,fx-6,fy+25);
+    fet+=wire(fx-12,fy-20,fx-6,fy-20); fet+=wire(fx-12,fy,fx-6,fy); fet+=wire(fx-12,fy+20,fx-6,fy+20);
+    fet+=wire(fx-6,fy,fx,fy); // connect to channel
+  } else { // e-MOSFET
+    fet+=wire(fx-12,fy-25,fx-12,fy+25);
+    fet+=wire(fx-6,fy-28,fx-6,fy-16); fet+=wire(fx-6,fy-6,fx-6,fy+6); fet+=wire(fx-6,fy+16,fx-6,fy+28);
+    fet+=wire(fx-12,fy-22,fx-6,fy-22); fet+=wire(fx-12,fy,fx-6,fy); fet+=wire(fx-12,fy+22,fx-6,fy+22);
+    // no direct channel at gate side for enhancement (gap)
+    fet+=`<polyline points="${fx-6},${fy+22} ${fx},${fy+22} ${fx},${fy+25}" fill="none" stroke="#223" stroke-width="2"/>`;
+  }
+  fet+=txt(fx+65,fy-35,'D','start',12,'#555')+txt(fx-70,fy-8,'G','start',12,'#555')+txt(fx+65,fy+35,'S','start',12,'#555');
+  fet+=txt(fx+18,fy+58,dev,'middle',12,'#7c3aed');
+
+  let s=`<rect x="0" y="0" width="${W}" height="${H}" fill="#fcfefd"/>`;
+  s+=txt(W/2,24,`${cfg.label} (${dev})`,'middle',15,'#17212b');
+  // VDD
+  s+=vdd(fx+45,35,'VDD');
+  s+=wire(fx+45,53,fx+45,fy-70);
+  // RD
+  const rdVal = isFinite(p.RD)?`${fmt(p.RD,3)} kΩ`:'RD';
+  s+=res(fx+45,fy-70,53+0+27, 'RD', rdVal); // draw RD between VDD line and drain
+  // Actually easier to place RD properly
+  s = `<rect x="0" y="0" width="${W}" height="${H}" fill="#fcfefd"/>`;
+  s+=txt(W/2,24,`${cfg.label} (${dev})`,'middle',15,'#17212b');
+  s+=vdd(fx+60,30,'VDD');
+  s+=wire(fx+60,48,fx+60,65);
+  s+=res(fx+60,65,115,'RD',rdVal);
+  s+=wire(fx+60,115,fx+60,fy-25); s+=wire(fx+60,fy-25,fx+45,fy-25); // to drain
+  s+=wire(fx+45,fy+25,fx+60,fy+25); s+=wire(fx+60,fy+25,fx+60,fy+60); // source down
+  // source resistor or ground
+  const RS = (bias==='feedback'||bias==='fixed')?0:Number(p.RS||0);
+  if(bias==='fixed' || bias==='feedback'){
+    s+=wire(fx+60,fy+60,fx+60,280); s+=gnd(fx+60,280);
+    s+=txt(fx+75,250,'RS = 0','start',12,'#666');
+  } else {
+    s+=res(fx+60,fy+60,245,'RS', isFinite(p.RS)?`${fmt(p.RS,3)} kΩ`:'RS');
+    s+=wire(fx+60,245,fx+60,280); s+=gnd(fx+60,280);
+  }
+  // gate side by bias
+  const gateX = fx-60; const gateY=fy;
+  if(bias==='fixed'){
+    // VG source to gate, gate resistor optional
+    s+=wire(gateX,gateY,250,gateY);
+    s+=wire(250,gateY,250,120);
+    s+=txt(250,108,'VGG/VG','middle',12,'#0b6e4f');
+    s+=wire(236,120,264,120); s+=wire(242,128,258,128); s+=wire(247,136,253,136);
+    s+=wire(250,136,250,280); s+=gnd(250,280);
+    const vgVal = isFinite(p.VG)?`${fmt(p.VG,3)} V`:'VG';
+    s+=txt(285,125,`VG=${vgVal}`,'start',12,'#0b6e4f');
+  } else if(bias==='self'){
+    s+=wire(gateX,gateY,250,gateY);
+    s+=res(250,gateY,245,'RG','(large)');
+    s+=wire(250,245,250,280); s+=gnd(250,280);
+    s+=txt(170,fy-10,'VG = 0 V','middle',12,'#0b6e4f');
+  } else if(bias==='divider'){
+    s+=wire(gateX,gateY,300,gateY);
+    s+=wire(300,gateY,300,fy-10);
+    // R1 up, R2 down at node
+    s+=wire(300,fy-10,300,120);
+    s+=res(300,120,65,'R1', isFinite(p.R1)?`${fmt(p.R1,3)} kΩ`:'R1');
+    s+=wire(300,65,300,48); s+=wire(300,48,fx+60,48); // to VDD
+    s+=wire(300,gateY,300,fy+40);
+    s+=res(300,fy+40,245,'R2', isFinite(p.R2)?`${fmt(p.R2,3)} kΩ`:'R2');
+    s+=wire(300,245,300,280); s+=gnd(300,280);
+    s+=`<circle cx="300" cy="${gateY}" r="3" fill="#223"/>`;
+    const vg = (isFinite(p.VDD)&&isFinite(p.R1)&&isFinite(p.R2)&&(p.R1+p.R2)>0)? p.VDD*p.R2/(p.R1+p.R2):NaN;
+    s+=txt(220,gateY-10,`VG=${isFinite(vg)?fmt(vg,3)+' V':'—'}`,'middle',12,'#0b6e4f');
+  } else if(bias==='feedback'){
+    // connect gate to drain through RG
+    s+=wire(gateX,gateY,300,gateY);
+    s+=wire(300,gateY,300,fy-55);
+    s+=wire(300,fy-55,fx+60,fy-55);
+    s+=`<circle cx="${fx+60}" cy="${fy-55}" r="3" fill="#223"/>`;
+    s+=resH(300,fy-85,fx+60,'RG','(large/IG≈0)');
+    // simpler label
+    s+=txt(220,fy-70,'VG ≈ VD (feedback)','middle',12,'#0b6e4f');
+  }
+  // node labels
+  const idq = result.idq, vgsq=result.vgsq, vdsq=result.vdsq;
+  if(!result.error){
+    s+=txt(620,95,`IDQ = ${fmt(idq,4)} mA`,'start',12,'#17212b');
+    s+=txt(620,115,`VGSQ = ${fmt(vgsq,4)} V`,'start',12,'#17212b');
+    s+=txt(620,135,`VDSQ = ${fmt(vdsq,4)} V`,'start',12,'#17212b');
+    s+=txt(620,155,`VG = ${fmt(result.vg,4)} V`,'start',12,'#17212b');
+    s+=txt(620,175,`VS = ${fmt(result.vs,4)} V`,'start',12,'#17212b');
+    s+=txt(620,195,`VD = ${fmt(result.vd,4)} V`,'start',12,'#17212b');
+  }
+  s+=fet;
+  svg.innerHTML=s;
+}
+
+function renderResult(r){
+  const statusBox=document.getElementById('statusBox');
+  const kv=document.getElementById('resultKv');
+  const steps=document.getElementById('steps');
+  if(r.error){
+    statusBox.className='status bad'; statusBox.textContent='ERROR: '+r.error;
+    kv.innerHTML=''; steps.textContent='กรุณาแก้ไขค่าอินพุตให้ถูกต้อง';
+    renderCircuit({cfg:r.cfg||getCase(), p:r.p||readInputs(), error:true});
+    // still draw empty-ish charts? draw with defaults
+    try{ buildGraphA({cfg:r.cfg||getCase(), p:r.p||readInputs(), error:true, idq:NaN,vgsq:NaN}); buildGraphB({cfg:r.cfg||getCase(), p:r.p||readInputs(), error:true, idq:NaN,vdsq:NaN}); }catch(e){}
+    return;
+  }
+  statusBox.className='status '+(r.statusClass||'warn');
+  statusBox.textContent=r.status + (r.statusMsgs && r.statusMsgs.length? ' — ' + r.statusMsgs.filter(m=>!m.startsWith('สถานะ:')).join(' | '):'');
+  const rows=[
+    ['Device / Bias', `${r.cfg.device} / ${r.cfg.label}`],
+    ['IDQ', fmtU(r.idq,'mA')],
+    ['VGSQ', fmtU(r.vgsq,'V')],
+    ['VDSQ', fmtU(r.vdsq,'V')],
+    ['VG', fmtU(r.vg,'V')],
+    ['VS', fmtU(r.vs,'V')],
+    ['VD', fmtU(r.vd,'V')],
+    ['สมการที่ใช้', r.cfg.model==='shockley' ? 'Shockley: ID = IDSS*(1 - VGS/VP)^2' : 'Square-law: ID = K*(VGS - VT)^2'],
+    ['เงื่อนไข Saturation', r.cfg.model==='shockley' ? `VDS >= VGS - VP => ${fmt(r.vdsq)} >= ${fmt(r.vlimit)} V` : `VDS >= VGS - VT => ${fmt(r.vdsq)} >= ${fmt(r.vlimit)} V`],
+  ];
+  kv.innerHTML = rows.map(([k,v])=>`<div class="k">${k}</div><div class="v">${v}</div>`).join('');
+  steps.textContent = r.steps.join('\n');
+  renderCircuit(r);
+  buildGraphA(r);
+  buildGraphB(r);
+}
+
+function computeAndRender(){ renderResult(compute()); }
+
+document.getElementById('caseSel').addEventListener('change', onCaseChange);
+renderPresets();
+onCaseChange();
+</script>
+</body>
+</html>
